@@ -49,13 +49,13 @@ test('an agent and a command are named by what they were asked to do; several ta
   const agent = render(
     <ActivityIndicator activity={backgroundActivity([task({ taskType: 'local_agent', description: 'Survey the repo', workflowName: undefined })])} />,
   );
-  assert.match(agent.container.textContent ?? '', /Agent Survey the repo/);
+  assert.match(agent.container.textContent ?? '', /Subagent Survey the repo/);
   agent.unmount();
 
   const command = render(
     <ActivityIndicator activity={backgroundActivity([task({ taskType: 'local_bash', description: 'npm test', workflowName: undefined })])} />,
   );
-  assert.match(command.container.textContent ?? '', /Command npm test/);
+  assert.match(command.container.textContent ?? '', /Shell npm test/);
   command.unmount();
 
   const several = render(

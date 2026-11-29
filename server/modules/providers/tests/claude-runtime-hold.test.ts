@@ -8,6 +8,8 @@ import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-s
 import { CLAUDE_PREDEFINED_MODELS } from '@/modules/providers/list/claude/claude-models.provider.js';
 import {
   getClaudeSDKLiveStatus,
+  getClaudeSDKTaskDetail,
+  releaseClaudeSDKSession,
   listClaudeSDKBackgroundWork,
   queryClaudeSDK,
   stopClaudeSDKTask,
@@ -456,6 +458,42 @@ test('prewarm: a new chat takes the spare process with its first message', async
     spare.script.end();
     await spareRun;
     assert.equal(getClaudeSDKLiveStatus(NEW_ID).live, false);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('task viewer: a background shell shows its label and command; Close process releases the idle process', async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'claude-runtime-hold-'));
+  const first = createScriptedQuery();
+  const sent: NormalizedMessage[] = [];
+  const writer = { send: (message: NormalizedMessage) => { sent.push(message); }, userId: null };
+  const context = switchableContext(first, sent);
+  try {
+    const run = queryClaudeSDK('start a shell', { sessionId: SESSION_ID, cwd }, writer as never, context);
+    await settle();
+    first.script.emit(init());
+    first.script.emit(toolUse('toolu_bash', 'Bash', { command: 'npm test', description: 'Run the tests', run_in_background: true }));
+    first.script.emit(taskStarted('b1', 'toolu_bash', 'local_bash'));
+    first.script.emit(ack('toolu_bash', 'Command running in background', { backgroundTaskId: 'b1' }));
+    first.script.emit(result());
+    await waitFor(() => sent.some((message) => message.kind === 'complete'));
+
+    const status = getClaudeSDKLiveStatus(SESSION_ID);
+    assert.deepEqual(status.tasks.map((task) => [task.taskId, task.label]), [['b1', 'Shell']]);
+    const detail = await getClaudeSDKTaskDetail(SESSION_ID, 'b1');
+    assert.equal(detail.label, 'Shell');
+    assert.equal(detail.command, 'npm test');
+    assert.equal(detail.toolName, 'Bash');
+    assert.equal(detail.running, true);
+
+    const released = releaseClaudeSDKSession(SESSION_ID);
+    assert.deepEqual(released, { released: true, stoppedTasks: 1 });
+    assert.deepEqual(first.script.stopped, ['b1'], 'its background task is stopped');
+    await waitFor(() => first.script.released());
+    first.script.end();
+    await run;
+    assert.equal(releaseClaudeSDKSession(SESSION_ID).reason, 'not-live');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

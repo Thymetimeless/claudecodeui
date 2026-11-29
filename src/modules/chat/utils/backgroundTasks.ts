@@ -142,14 +142,25 @@ export function ownBackgroundTasks(allTasks: BackgroundTaskSummary[]): Backgroun
   return own.length > 0 ? own : allTasks;
 }
 
-/** One background task by kind and name: "Workflow audit", "Agent Survey the repo", "Command npm test". */
-export function describeBackgroundTask(task: BackgroundTaskSummary, t: TFunction): string {
-  switch (task.taskType) {
-    case 'local_workflow':
-      return t('claudeStatus.backgroundTask.workflow', { name: task.workflowName ?? task.description, defaultValue: 'Workflow {{name}}' });
-    case 'local_bash':
-      return t('claudeStatus.backgroundTask.command', { description: task.description, defaultValue: 'Command {{description}}' });
-    default:
-      return t('claudeStatus.backgroundTask.agent', { description: task.description, defaultValue: 'Agent {{description}}' });
-  }
+const TASK_LABELS: Record<string, string> = {
+  local_bash: 'Shell', monitor_mcp: 'Monitor', monitor_ws: 'Monitor', local_agent: 'Subagent',
+  local_workflow: 'Workflow', mcp_task: 'MCP task', in_process_teammate: 'Teammate', remote_agent: 'Cloud session',
+  dream: 'Dream', auto_mode_scan: 'Auto-mode scan', post_turn_memory: 'Memory save',
+};
+
+/**
+ * Claude Code's name for a background task: Shell, Monitor, Subagent, Workflow, MCP task, ... A Monitor
+ * tool call runs as a `local_bash` task, so the tool name, when known, tells it apart from a shell.
+ */
+export function backgroundTaskLabel(taskType?: string | null, toolName?: string | null): string {
+  if (toolName === 'Monitor' || taskType === 'monitor_mcp' || taskType === 'monitor_ws') return 'Monitor';
+  if (toolName === 'Bash') return 'Shell';
+  if (toolName === 'Workflow') return 'Workflow';
+  return (taskType && TASK_LABELS[taskType]) || 'Subagent';
+}
+
+/** One background task by kind and name: "Workflow audit", "Subagent Survey the repo", "Shell npm test". */
+export function describeBackgroundTask(task: BackgroundTaskSummary, _t?: TFunction): string {
+  const name = task.taskType === 'local_workflow' ? task.workflowName ?? task.description : task.description;
+  return [backgroundTaskLabel(task.taskType), name].filter(Boolean).join(' ');
 }

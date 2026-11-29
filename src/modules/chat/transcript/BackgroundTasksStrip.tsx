@@ -11,7 +11,9 @@ import {
   ownBackgroundTasks,
   readBackgroundTaskId,
   readBackgroundTaskStatus,
+  backgroundTaskLabel,
 } from '@/modules/chat/utils/backgroundTasks';
+import { openBackgroundTaskViewer } from '@/modules/chat/composer/BackgroundTaskViewer';
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
 import { parseWorkflowMeta } from '@/modules/chat/utils/workflowScriptMeta';
 
@@ -62,11 +64,7 @@ function describeTask(message: ChatMessage, t: TFunction) {
   const name = message.toolName === 'Workflow'
     ? message.workflow?.name || live?.workflowName || ''
     : message.subagent?.description || live?.description || '';
-  const kind = message.toolName === 'Workflow'
-    ? t('workflow.title', 'Workflow')
-    : message.toolName === 'Bash'
-      ? t('workflow.backgroundCommand', 'Command')
-      : t('workflow.backgroundAgent', 'Agent');
+  const kind = backgroundTaskLabel(live?.taskType, message.toolName);
 
   // A workflow reports on each agent it spawned — "2/6 agents · audit:sidebar"
   // says how many have finished and the one it is on. Short of that, its own
@@ -131,7 +129,12 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
           <span key={message.toolId} className="flex min-w-0 max-w-full items-center">
             <button
               type="button"
-              onClick={() => onReveal(message)}
+              onClick={() => {
+                // Opens the task viewer (command + output); without one, shows the tool row as before.
+                if (!(sessionId && taskId && openBackgroundTaskViewer({ sessionId, taskId, reveal: () => onReveal(message) }))) {
+                  onReveal(message);
+                }
+              }}
               title={title}
               className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
             >
@@ -155,11 +158,7 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
         );
       })}
       {fromMap.map((task) => {
-        const kind = task.taskType === 'local_workflow'
-          ? t('workflow.title', 'Workflow')
-          : task.taskType === 'local_bash'
-            ? t('workflow.backgroundCommand', 'Command')
-            : t('workflow.backgroundAgent', 'Agent');
+        const kind = backgroundTaskLabel(task.taskType);
         const name = task.workflowName ?? task.description;
         const label = (
           <>
@@ -182,7 +181,9 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
             ) : (
               <button
                 type="button"
-                onClick={onLoadAll}
+                onClick={() => {
+                  if (!(sessionId && openBackgroundTaskViewer({ sessionId, taskId: task.taskId }))) onLoadAll();
+                }}
                 title={`${[kind, name].filter(Boolean).join(' · ')} · ${t('workflow.taskRowNotLoaded', 'Launched earlier in this conversation; click to load it')}`}
                 className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
               >

@@ -14,7 +14,12 @@ import { sessionsService } from '@/modules/providers/services/sessions.service.j
 import { claudeMdService } from '@/modules/providers/list/claude/claude-md.js';
 import { splitClaudeAccountModel } from '@/modules/providers/list/claude/claude-accounts.js';
 import { readClaudePlanUsageCached } from '@/modules/providers/list/claude/claude-plan-usage.js';
-import { getClaudeSDKLiveStatus } from '@/modules/providers/list/claude/claude-runtime.provider.js';
+import {
+  getClaudeSDKLiveStatus,
+  getClaudeSDKTaskDetail,
+  releaseClaudeSDKSession,
+  stopClaudeSDKTask,
+} from '@/modules/providers/list/claude/claude-runtime.provider.js';
 import { sessionsDb } from '@/modules/database/index.js';
 import { providerRuntimeService } from '@/modules/providers/services/provider-runtime.service.js';
 import type {
@@ -1109,6 +1114,39 @@ router.post(
     Promise.resolve(providerRuntimeService.run('claude', '', { ...options, sessionId, cwd, projectPath: cwd, prewarm: true }, writer as never))
       .catch((error: unknown) => console.warn('[prewarm] failed:', error instanceof Error ? error.message : error));
     res.status(202).json(createApiSuccessResponse({ warming: true }));
+  }),
+);
+
+// A background task of a live Claude process: label, command or prompt, output so far.
+// taskId is checked by pattern because it becomes part of a file name.
+router.get(
+  '/claude/task',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';
+    const taskId = typeof req.query.taskId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(req.query.taskId) ? req.query.taskId : '';
+    if (!sessionId || !taskId) {
+      throw new AppError('sessionId and a valid taskId are required', { code: 'INVALID_TASK', statusCode: 400 });
+    }
+    res.json(createApiSuccessResponse(await getClaudeSDKTaskDetail(sessionId, taskId)));
+  }),
+);
+
+// Stops one background task of a live Claude process (the task viewer's Stop button).
+router.post(
+  '/claude/stop-task',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
+    const taskId = typeof req.body?.taskId === 'string' ? req.body.taskId : '';
+    res.json(createApiSuccessResponse({ stopped: Boolean(sessionId && taskId && await stopClaudeSDKTask(sessionId, taskId)) }));
+  }),
+);
+
+// Closes a Claude session's idle live process (also stops its background tasks).
+router.post(
+  '/claude/release',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
+    res.json(createApiSuccessResponse(releaseClaudeSDKSession(sessionId)));
   }),
 );
 

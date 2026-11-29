@@ -50,7 +50,7 @@ describe('the background tasks strip', () => {
     const chips = screen.getAllByRole('button');
     expect(chips.map((chip) => chip.textContent)).toEqual([
       'Workflowfrontend-architecture-audit· Verify 3/6',
-      'AgentSurvey the repo· 12 tools',
+      'SubagentSurvey the repo· 12 tools',
     ]);
   });
 
@@ -213,7 +213,7 @@ describe('the background tasks strip', () => {
 
     expect(screen.getAllByRole('button').map((chip) => chip.textContent)).toEqual([
       'Workflowaudit',
-      'AgentSurvey the repo',
+      'SubagentSurvey the repo',
     ]);
   });
 
@@ -369,7 +369,7 @@ describe('the background tasks strip, for tasks only the activity map has a word
       />,
     );
 
-    expect(screen.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Commandnpm test', '']);
+    expect(screen.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Shellnpm test', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(sendMessage).toHaveBeenCalledWith({ type: 'chat.stop-task', sessionId: 'session-1', taskId: 'b5xsbzu5k' });
   });
@@ -394,7 +394,7 @@ describe('the background tasks strip, for tasks only the activity map has a word
     // The chip is a plain label with the Stop beside it: nothing to click into.
     expect(screen.getAllByRole('button').map((chip) => chip.getAttribute('aria-label'))).toEqual(['Stop']);
     const chip = screen.getByTitle(/Launched by one of this session's agents/);
-    expect(chip.textContent).toBe('CommandSleep for 60 seconds');
+    expect(chip.textContent).toBe('ShellSleep for 60 seconds');
     fireEvent.click(chip);
     expect(onLoadAll).not.toHaveBeenCalled();
   });

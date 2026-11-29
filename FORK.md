@@ -87,9 +87,10 @@ Please report problems with the changes below to this fork, not to the upstream 
   right away, so its start-up (spawn, SessionStart hooks, MCP servers) happens while you type.
   A new chat has no session id until its first message, so the server keeps one spare process
   for it, which the first message of a new chat in the same project and account takes over. A
-  warm process nobody uses closes after `CLOUDCLI_CLAUDE_WARM_MS` (default `180000`, 3 min)
-  and is the first to close at the live limit. Opening a chat just to read it therefore starts
-  a process for a few minutes. API: `POST /api/providers/claude/warm` `{ sessionId | null,
+  warm process nobody uses closes after `CLOUDCLI_CLAUDE_WARM_MS` (default `300000`, 5 min)
+  and is the first to close at the live limit. The composer also warms when you start typing
+  (at most every 30 s) and when the tab is shown again, so a chat left open for a long time is
+  still quick. Opening a chat just to read it therefore starts a process for a few minutes. API: `POST /api/providers/claude/warm` `{ sessionId | null,
   projectPath, options }` (the composer's send options) returns 202.
 - **No "send over background work?" dialog for Claude.** The composer asked before sending
   while a chat had background work, because a new turn used to stop it. A Claude chat now
@@ -108,9 +109,24 @@ Please report problems with the changes below to this fork, not to the upstream 
 - **Live status in the composer toolbar** (Claude chats only): `● Live` (green) while the
   chat's process is up, with its background work (`● Live · 1 shell`); `● Sleeping` (grey)
   when the next message has to start one. The tooltip says when an idle process closes.
-  Only the dot on phones. Polled every 5 s while the tab is visible. API:
-  `GET /api/providers/claude/live?sessionId=<app session id>` returns
-  `{ live, busy, expiresAt, tasks: [{ taskType, description }] }`.
+  Only the dot on phones. Polled every 5 s while the tab is visible. Click it for a menu: the
+  state, one row per background task (type and running time; opens the task viewer) and
+  **Close process**, which frees the process (asks first when background tasks would stop;
+  refused while a turn runs). API: `GET /api/providers/claude/live?sessionId=<app session id>`
+  returns `{ live, busy, expiresAt, tasks: [{ taskId, taskType, label, description, startedAt }] }`;
+  `POST /api/providers/claude/release` `{ sessionId }` returns
+  `{ released, stoppedTasks }` or `{ released: false, reason: 'busy' | 'not-live' }`.
+- **Background task viewer.** A click on a task in the Live menu or in the Background tasks
+  strip opens a window with the task's type, description, command (shell, monitor) or prompt
+  (subagent), and its output so far (the last 32 KB of the CLI's output file
+  `<tmp>/claude/<hash>/<session>/tasks/<id>.output`, a subagent's transcript shown as its last
+  texts and tool calls), refreshed every 2 s, with Stop task and Show in chat. API:
+  `GET /api/providers/claude/task?sessionId=&taskId=` (taskId must match `[A-Za-z0-9_-]{1,64}`),
+  `POST /api/providers/claude/stop-task` `{ sessionId, taskId }`.
+- **Claude Code's task names.** Background work is labelled the way Claude Code names it:
+  Shell, Monitor (a Monitor tool call runs as a shell task; the tool name tells it apart),
+  Subagent, Workflow, MCP task, Teammate, Cloud session (upstream: Command / Agent / Workflow),
+  in the strip and in the activity line above the composer.
 - **Slash commands keep your draft.** Picking a built-in command (such as `/usage` or `/cost`)
   from the slash menu while you are writing a message removes only the `/command` you typed;
   the rest of the draft stays. Typing a command alone and pressing Enter still clears the box.

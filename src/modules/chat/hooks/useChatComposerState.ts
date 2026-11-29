@@ -806,6 +806,34 @@ export function useChatComposerState({
     return () => clearTimeout(timer);
   }, [provider, warmSessionId, warmProjectPath, buildSendOptions]);
 
+  // Also warm when the user starts typing (at most every 30 s) and when the tab is shown again: a
+  // warm process that closed while the chat sat open would otherwise start only at send time.
+  useEffect(() => {
+    if (provider !== 'claude' || !warmProjectPath) return undefined;
+    let last = 0;
+    const warm = () => {
+      const now = Date.now();
+      if (now - last < 30_000) return;
+      last = now;
+      void authenticatedFetch('/api/providers/claude/warm', {
+        method: 'POST',
+        body: JSON.stringify({ sessionId: warmSessionId, projectPath: warmProjectPath, options: buildSendOptions('') }),
+      }).catch(() => {});
+    };
+    const onInput = (event: Event) => {
+      if ((event.target as HTMLElement | null)?.tagName === 'TEXTAREA') warm();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') warm();
+    };
+    document.addEventListener('input', onInput, true);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('input', onInput, true);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [provider, warmSessionId, warmProjectPath, buildSendOptions]);
+
   // Read at send time through a ref: the map changes on every poll, and a
   // submit handler rebuilt that often would re-render the whole composer.
   const processingSessionsRef = useRef(processingSessions);

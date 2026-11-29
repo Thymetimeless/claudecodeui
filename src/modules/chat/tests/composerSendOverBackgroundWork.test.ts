@@ -134,7 +134,7 @@ test('sending on a session with background work asks first, naming the session\'
   await waitFor(() => assert.notEqual(view.result.current.backgroundSendPrompt, null));
 
   assert.deepEqual(view.result.current.backgroundSendPrompt, {
-    work: ['Workflow frontend-architecture-audit', 'Agent Survey the repo'],
+    work: ['Workflow frontend-architecture-audit', 'Subagent Survey the repo'],
   });
   assert.equal(sends().length, 0, 'nothing is sent while the prompt is open');
 

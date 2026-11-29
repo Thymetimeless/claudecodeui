@@ -120,6 +120,8 @@ type LiveState = { idleSince: number | null; busy: boolean; expiresAt: number | 
 type SteerInput = ((request: SteerRequest) => Promise<boolean>) & {
   continueTurn?: (request: ContinueRequest) => Promise<{ done: Promise<void> } | null>;
   liveState?: () => LiveState;
+  /** Tool calls of the live process by tool_use id, for the background task viewer. */
+  toolUses?: Map<string, { name: string; input: unknown }>;
 };
 
 type ToolApprovalDecision = AnyRecord | null;
@@ -429,7 +431,7 @@ const KEEPALIVE_MS = Number(process.env.CLOUDCLI_CLAUDE_KEEPALIVE_MS) || 30 * 60
 const MAX_LIVE_SESSIONS = Number(process.env.CLOUDCLI_CLAUDE_MAX_LIVE) || 3;
 // Prewarm: a chat's process is started when the chat is opened, before its first message. One
 // that nobody uses closes after CLOUDCLI_CLAUDE_WARM_MS and is the first to go at the limit.
-const WARM_MS = Number(process.env.CLOUDCLI_CLAUDE_WARM_MS) || 3 * 60 * 1000;
+const WARM_MS = Number(process.env.CLOUDCLI_CLAUDE_WARM_MS) || 5 * 60 * 1000;
 
 /** The warm process for the next new chat (a new chat has no session id until its first send). */
 let spare: { signature: string; adopt: (appSessionId: string) => void; release: () => void } | null = null;
@@ -479,9 +481,113 @@ function getClaudeSDKLiveStatus(sessionId: string) {
   const entry = sessionId ? getSession(sessionId) : undefined;
   const state = entry?.status === 'active' ? entry.steerInput?.liveState?.() ?? { idleSince: null, busy: true, expiresAt: null } : null;
   const tasks = state
-    ? backgroundWork.outstanding(sessionId).map((task: AnyRecord) => ({ taskType: task.taskType, description: task.description }))
+    ? backgroundWork.outstanding(sessionId).map((task: AnyRecord) => ({
+      taskId: task.taskId,
+      taskType: task.taskType,
+      label: backgroundTaskLabel(task.taskType, entry?.steerInput?.toolUses?.get(task.toolUseId)?.name),
+      description: task.description,
+      startedAt: task.startedAt ?? null,
+    }))
     : [];
   return { live: Boolean(state), busy: Boolean(state?.busy), expiresAt: state?.expiresAt ?? null, tasks };
+}
+
+/** Claude Code's name for a background task type (its own `/tasks` labels). */
+const TASK_LABELS: Record<string, string> = {
+  local_bash: 'Shell', monitor_mcp: 'Monitor', monitor_ws: 'Monitor', local_agent: 'Subagent',
+  local_workflow: 'Workflow', mcp_task: 'MCP task', in_process_teammate: 'Teammate', remote_agent: 'Cloud session',
+  dream: 'Dream', auto_mode_scan: 'Auto-mode scan', post_turn_memory: 'Memory save',
+};
+export function backgroundTaskLabel(taskType?: string | null, toolName?: string | null): string {
+  if (toolName === 'Monitor') return 'Monitor';
+  return (taskType && TASK_LABELS[taskType]) || (toolName === 'Bash' ? 'Shell' : toolName === 'Workflow' ? 'Workflow' : taskType || 'Task');
+}
+
+/** The CLI's output file of a background task (`<tmp>/claude/<hash>/<session>/tasks/<id>.output`), or null. */
+async function taskOutputFile(taskId: string): Promise<string | null> {
+  const root = path.join(os.tmpdir(), 'claude');
+  let hashes: string[] = [];
+  try { hashes = await fs.readdir(root); } catch { return null; }
+  for (const hash of hashes) {
+    let sessions: string[] = [];
+    try { sessions = await fs.readdir(path.join(root, hash)); } catch { continue; }
+    for (const session of sessions) {
+      const file = path.join(root, hash, session, 'tasks', `${taskId}.output`);
+      try { await fs.access(file); return file; } catch { /* not this session */ }
+    }
+  }
+  return null;
+}
+
+async function readTail(file: string, max = 32_768): Promise<{ text: string; truncated: boolean }> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - max);
+    const buffer = Buffer.alloc(size - start);
+    await handle.read(buffer, 0, buffer.length, start);
+    return { text: buffer.toString('utf8'), truncated: start > 0 };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** A subagent's output file is its JSONL transcript: its last texts and tool calls read better. */
+export function transcriptTail(raw: string, limit = 20): string {
+  const out: string[] = [];
+  for (const line of raw.split('\n')) {
+    let row: AnyRecord;
+    try { row = JSON.parse(line); } catch { continue; }
+    const content = row?.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (block?.type === 'text' && block.text && row.type === 'assistant') out.push(block.text);
+      else if (block?.type === 'tool_use') out.push(`[${block.name}] ${JSON.stringify(block.input ?? {}).slice(0, 240)}`);
+    }
+  }
+  return out.slice(-limit).join('\n\n');
+}
+
+/** What a background task is (label, command or prompt) and its output so far. */
+async function getClaudeSDKTaskDetail(sessionId: string, taskId: string) {
+  const task = backgroundWork.outstanding(sessionId).find((item: AnyRecord) => item.taskId === taskId) as AnyRecord | undefined;
+  const use = task?.toolUseId ? getSession(sessionId)?.steerInput?.toolUses?.get(task.toolUseId) : undefined;
+  const input = (use?.input && typeof use.input === 'object' ? use.input : {}) as AnyRecord;
+  const file = await taskOutputFile(taskId);
+  let output: string | null = null;
+  let truncated = false;
+  if (file) {
+    try {
+      const tail = await readTail(file);
+      truncated = tail.truncated;
+      output = tail.text.trimStart().startsWith('{') ? transcriptTail(tail.text) || tail.text : tail.text;
+    } catch {
+      output = null;
+    }
+  }
+  return {
+    taskId,
+    running: Boolean(task),
+    taskType: task?.taskType ?? null,
+    toolName: use?.name ?? null,
+    label: backgroundTaskLabel(task?.taskType, use?.name),
+    description: task?.description ?? (typeof input.description === 'string' ? input.description : null),
+    command: typeof input.command === 'string' ? input.command : null,
+    prompt: typeof input.prompt === 'string' ? input.prompt : null,
+    startedAt: task?.startedAt ?? null,
+    output,
+    truncated,
+  };
+}
+
+/** Closes a session's idle live process (stopping its background tasks). Refused while a turn runs. */
+function releaseClaudeSDKSession(sessionId: string) {
+  const entry = sessionId ? getSession(sessionId) : undefined;
+  if (!entry || entry.status !== 'active') return { released: false, reason: 'not-live' as const };
+  if (entry.steerInput?.liveState?.().busy) return { released: false, reason: 'busy' as const };
+  const stoppedTasks = backgroundWork.outstanding(sessionId).length;
+  releaseHeldSession(sessionId);
+  return { released: true, stoppedTasks };
 }
 
 function mapCliOptionsToSDK(options: AnyRecord = {}) {
@@ -1336,6 +1442,8 @@ async function queryClaudeSDK(
   let turnWaiters: Array<() => void> = [];
   let cliBusy = false;
   let skipResults = 0;
+  // Tool calls of this process by tool_use id (name + input), for the background task viewer.
+  const toolUses = new Map<string, { name: string; input: unknown }>();
   // Prewarm: started before any message and not used yet; a spare not yet adopted by a chat.
   let warmUnused = false;
   let isSpare = false;
@@ -1731,6 +1839,7 @@ async function queryClaudeSDK(
       });
     }
 
+    steerIntoTurn.toolUses = toolUses;
     steerIntoTurn.liveState = () => ({
       idleSince,
       busy: !turnCompleteSent || cliBusy,
@@ -1903,6 +2012,14 @@ async function queryClaudeSDK(
     console.log('Starting async generator loop for session:', capturedSessionId || 'NEW');
     for await (const rawMessage of queryInstance) {
       const message = rawMessage as AnyRecord;
+      if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+        for (const block of message.message.content) {
+          if (block?.type === 'tool_use' && typeof block.id === 'string') {
+            toolUses.set(block.id, { name: block.name, input: block.input });
+            if (toolUses.size > 300) toolUses.delete(toolUses.keys().next().value as string);
+          }
+        }
+      }
       // Capture session ID from first message
       if (message.session_id && !capturedSessionId) {
 
@@ -2478,6 +2595,8 @@ export const claudeRuntime = {
 
 // Export public API
 export {
+  getClaudeSDKTaskDetail,
+  releaseClaudeSDKSession,
   getClaudeSDKLiveStatus,
   queryClaudeSDK,
   abortClaudeSDKSession,
