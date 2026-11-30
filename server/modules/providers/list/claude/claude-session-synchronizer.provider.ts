@@ -1,10 +1,43 @@
 import os from 'node:os';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import { buildLookupMap, extractFirstValidJsonlData, findFilesRecursivelyCreatedAfter, isSlashCommandMessage, normalizeSessionName, readFileTimestamps } from '@/shared/utils.js';
 import type { IProviderSessionSynchronizer } from '@/shared/interfaces.js';
+
+/**
+ * A session's last activity is its newest user/assistant row, not the transcript's mtime: a kept-alive or
+ * pre-warmed CLI process appends untimed rows (last-prompt, cost-state, tools-used) when it starts or
+ * exits, which would bump a chat that was only opened to the top of the sidebar. Reads the last 256 KB;
+ * falls back to the file times.
+ */
+export async function readActivityTimestamps(filePath: string): Promise<{ createdAt?: string; updatedAt?: string }> {
+  const base = await readFileTimestamps(filePath);
+  try {
+    const handle = await open(filePath, 'r');
+    try {
+      const { size } = await handle.stat();
+      const length = Math.min(size, 262_144);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer, 0, length, size - length);
+      const lines = buffer.toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (!lines[i].includes('"timestamp"')) continue;
+        let row: { type?: string; timestamp?: string } | null = null;
+        try { row = JSON.parse(lines[i]); } catch { continue; }
+        if ((row?.type === 'user' || row?.type === 'assistant') && row.timestamp && !Number.isNaN(Date.parse(row.timestamp))) {
+          return { ...base, updatedAt: new Date(row.timestamp).toISOString() };
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    // unreadable: keep the file times
+  }
+  return base;
+}
 
 type ParsedSession = {
   sessionId: string;
@@ -58,7 +91,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
         continue;
       }
 
-      const timestamps = await readFileTimestamps(filePath);
+      const timestamps = await readActivityTimestamps(filePath);
       sessionsDb.createSession(
         parsed.sessionId,
         this.provider,
@@ -91,7 +124,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
       return null;
     }
 
-    const timestamps = await readFileTimestamps(filePath);
+    const timestamps = await readActivityTimestamps(filePath);
     return sessionsDb.createSession(
       parsed.sessionId,
       this.provider,

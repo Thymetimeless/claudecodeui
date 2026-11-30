@@ -116,6 +116,11 @@ Please report problems with the changes below to this fork, not to the upstream 
   returns `{ live, busy, expiresAt, tasks: [{ taskId, taskType, label, description, startedAt }] }`;
   `POST /api/providers/claude/release` `{ sessionId }` returns
   `{ released, stoppedTasks }` or `{ released: false, reason: 'busy' | 'not-live' }`.
+- **Opening a chat does not move it to the top.** The sidebar orders chats by last activity,
+  which upstream takes from the transcript file's modification time. A kept-alive or pre-warmed
+  CLI process appends untimed bookkeeping rows when it starts or exits, so a chat that was only
+  opened jumped to the top (and an archived one could come back). The activity time is now the
+  newest user/assistant row in the file (falls back to the file time).
 - **Background task viewer.** A click on a task in the Live menu or in the Background tasks
   strip opens a window with the task's type, description, command (shell, monitor) or prompt
   (subagent), and its output so far (the last 32 KB of the CLI's output file
