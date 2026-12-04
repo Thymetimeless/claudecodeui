@@ -73,7 +73,9 @@ paste it to you for that step. Do not install anything system-wide without askin
    when it resets (no setup needed; it shows `--` while the login token is expired, until the
    next Claude turn on that account). Also mention that a Claude chat now keeps its Claude
    process between messages, so replies start faster and background commands keep running
-   when I send the next message; the green "Live" dot in the toolbar shows it, and an idle
+   when I send the next message (they are only stopped when I press Stop or Close process; a
+   message that would need a fresh process, such as another account, waits on the current one
+   until the work ends); the green "Live" dot in the toolbar shows it, and an idle
    chat closes its process after 30 minutes (at most 3 chats stay live). If I want other
    values, set `CLOUDCLI_CLAUDE_KEEPALIVE_MS` (milliseconds) and `CLOUDCLI_CLAUDE_MAX_LIVE`
    in the environment the server starts with. Opening a chat also starts its process right

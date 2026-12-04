@@ -211,16 +211,23 @@ test('an agent that ran in the foreground and settled before the result holds no
   });
 });
 
-test('a new turn that needs a new process stops the held tasks before letting it go', async () => {
-  // Two runs on one session, each with its own scripted CLI: the first is
-  // held for a background agent, the second is the user's next message. The
-  // scripted query cannot switch a live process (no setModel), so the second
-  // message needs a new process.
+/** Two scripted CLIs on one session: the first is held for a background agent `a1`. */
+async function withHeldAgent(
+  runTest: (context: {
+    first: ReturnType<typeof createScriptedQuery>;
+    second: ReturnType<typeof createScriptedQuery>;
+    sent: NormalizedMessage[];
+    writer: { send: (message: NormalizedMessage) => void; userId: null };
+    context: Omit<ProviderRuntimeContext, 'createQuery'>;
+    cwd: string;
+    firstRun: Promise<unknown>;
+  }) => Promise<void>,
+): Promise<void> {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'claude-runtime-hold-'));
   const first = createScriptedQuery();
   const second = createScriptedQuery();
   const sent: NormalizedMessage[] = [];
-  const writer = { send: (message: NormalizedMessage) => { sent.push(message); }, userId: null };
+  const writer = { send: (message: NormalizedMessage) => { sent.push(message); }, userId: null as null };
   const sessions = new ClaudeSessionsProvider({ getLiveRunStartTime: () => null });
   const context: Omit<ProviderRuntimeContext, 'createQuery'> = {
     resolveProviderSessionId: () => null,
@@ -229,7 +236,6 @@ test('a new turn that needs a new process stops the held tasks before letting it
     normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
     isProviderInstalled: async () => true,
   };
-
   try {
     const firstRun = queryClaudeSDK('start an agent', { sessionId: SESSION_ID, cwd }, writer as never, { ...context, createQuery: first.createQuery });
     await settle();
@@ -240,77 +246,49 @@ test('a new turn that needs a new process stops the held tasks before letting it
     first.script.emit(result());
     await waitFor(() => sent.some((message) => message.kind === 'complete'));
     assert.equal(first.script.released(), false, 'the first process is held for its agent');
+    await runTest({ first, second, sent, writer, context, cwd, firstRun });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
 
-    // Closing stdin alone would leave the CLI waiting for the agent, so the
-    // superseded process would live on next to the new one for as long as
-    // the agent runs. The stop has to reach it before stdin ends, because the
-    // SDK drops control requests written to an ended stdin.
+test('a new turn that would need a new process stays in the held one while background work runs', async () => {
+  // The scripted query cannot switch a live process (no setModel), which would
+  // normally mean a new process. Background work is only stopped by the user,
+  // so the message goes into the held process instead.
+  await withHeldAgent(async ({ first, second, sent, writer, context, cwd, firstRun }) => {
     const secondRun = queryClaudeSDK('Continue', { sessionId: SESSION_ID, cwd }, writer as never, { ...context, createQuery: second.createQuery });
-    await waitFor(() => first.script.released());
-    assert.deepEqual(first.script.stopped, ['a1'], 'the held process is told to stop its agent');
-    assert.equal(first.script.released(), true, 'and is then let go');
-    assert.deepEqual(second.script.stopped, [], 'the new process is untouched');
+    await waitFor(() => first.script.prompts.length === 2);
+    assert.deepEqual(first.script.stopped, [], 'the agent is not stopped');
+    assert.equal(first.script.released(), false, 'the held process is kept');
+    assert.equal(second.script.prompts.length, 0, 'no new process was started');
+    assert.equal(sent.some((message) => message.kind === 'error'), false);
+
+    first.script.emit(init());
+    first.script.emit(taskNotification('a1', 'toolu_agent', 'completed'));
+    first.script.emit(result());
+    await secondRun;
+    first.script.end();
+    await firstRun;
+    assert.deepEqual(listClaudeSDKBackgroundWork(), []);
+  });
+});
+
+test('edit-and-resend is refused while the held process has background work', async () => {
+  await withHeldAgent(async ({ first, second, sent, writer, context, cwd, firstRun }) => {
+    const before = sent.length;
+    await queryClaudeSDK('Edited', { sessionId: SESSION_ID, cwd, resumeAnchorId: 'anchor-1' }, writer as never, { ...context, createQuery: second.createQuery });
+    const reply = sent.slice(before);
+    assert.ok(reply.some((message) => message.kind === 'error' && /Background work is still running/.test(String(message.content))), 'the user is told why');
+    assert.ok(reply.some((message) => message.kind === 'complete'));
+    assert.deepEqual(first.script.stopped, [], 'the agent is not stopped');
+    assert.equal(first.script.released(), false, 'the held process is kept');
+    assert.equal(second.script.prompts.length, 0, 'no new process was started');
 
     first.script.emit(taskNotification('a1', 'toolu_agent', 'stopped'));
     first.script.end();
     await firstRun;
-    second.script.emit(init());
-    second.script.emit(result());
-    second.script.end();
-    await secondRun;
-    assert.deepEqual(listClaudeSDKBackgroundWork(), []);
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
-});
-
-test('a held process is still let go when stopping its tasks throws', async () => {
-  // Stopping is best effort; a stop that throws on the spot must not keep the
-  // held process alive or take the new turn down with it.
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'claude-runtime-hold-'));
-  const first = createScriptedQuery();
-  const second = createScriptedQuery();
-  const sent: NormalizedMessage[] = [];
-  const writer = { send: (message: NormalizedMessage) => { sent.push(message); }, userId: null };
-  const sessions = new ClaudeSessionsProvider({ getLiveRunStartTime: () => null });
-  const context: Omit<ProviderRuntimeContext, 'createQuery'> = {
-    resolveProviderSessionId: () => null,
-    resolveResumeModel: async () => undefined,
-    getProviderModels: async () => CLAUDE_PREDEFINED_MODELS as never,
-    normalizeMessage: (raw, sessionId) => sessions.normalizeMessage(raw, sessionId),
-    isProviderInstalled: async () => true,
-  };
-  const throwingStop: NonNullable<ProviderRuntimeContext['createQuery']> = (options) =>
-    Object.assign(first.createQuery(options), {
-      stopTask: () => { throw new Error('stop failed'); },
-    });
-
-  try {
-    const firstRun = queryClaudeSDK('start an agent', { sessionId: SESSION_ID, cwd }, writer as never, { ...context, createQuery: throwingStop });
-    await settle();
-    first.script.emit(init());
-    first.script.emit(toolUse('toolu_agent', 'Agent', { prompt: 'sleep 90', subagent_type: 'general-purpose', run_in_background: true }));
-    first.script.emit(taskStarted('a1', 'toolu_agent', 'local_agent'));
-    first.script.emit(ack('toolu_agent', 'Async agent launched successfully.', { status: 'async_launched', agentId: 'a1' }));
-    first.script.emit(result());
-    await waitFor(() => sent.some((message) => message.kind === 'complete'));
-    assert.equal(first.script.released(), false, 'the first process is held for its agent');
-
-    const secondRun = queryClaudeSDK('Continue', { sessionId: SESSION_ID, cwd }, writer as never, { ...context, createQuery: second.createQuery });
-    await waitFor(() => first.script.released());
-    assert.equal(first.script.released(), true, 'the held process is let go anyway');
-
-    first.script.end();
-    await firstRun;
-    second.script.emit(init());
-    second.script.emit(result());
-    second.script.end();
-    await secondRun;
-    await waitFor(() => second.script.released());
-    assert.equal(second.script.released(), true, 'the new turn ran to completion');
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
+  });
 });
 
 test('a turn whose tool emits no task events still holds on the static rule', async () => {

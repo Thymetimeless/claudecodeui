@@ -78,6 +78,14 @@ Please report problems with the changes below to this fork, not to the upstream 
   `~/.claude/CLAUDE.md`, or editing an earlier message) starts a new one as before. Stop
   still ends the process. An idle process closes after 30 minutes, and at most 3 chats keep
   a live process (the one idle the longest closes first; a busy one never). Both are
+  settings (see below). **Background work is only stopped by the user** (Stop, Close process,
+  or stopping a task): while a chat has a background shell or agent running, a message that
+  would need a new process goes into the live one instead, keeps its account, Ultracode and
+  CLAUDE.md, and shows a small notice (`task_notification` with `status: 'notice'`); the new
+  values apply to the first message after the work ends. Editing an earlier message, or a
+  message that races a follow-up turn, is refused with an error instead of stopping the
+  work, and neither the idle timeout nor the live limit closes a process with background
+  work. The
   settings: `CLOUDCLI_CLAUDE_KEEPALIVE_MS` (default `1800000`) and `CLOUDCLI_CLAUDE_MAX_LIVE`
   (default `3`) in the server's environment. A live process does not see changes to
   settings, plugins, skills or MCP servers until it restarts, the same as Claude Code in a

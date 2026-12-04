@@ -108,6 +108,8 @@ type ContinueRequest = {
   ws: ClaudeRuntimeWriter;
   sdkOptions: AnyRecord;
   signature: string;
+  /** Background work is running: continue even if the signature differs, so the work is not killed. */
+  keepBackground?: boolean;
 };
 
 type LiveState = { idleSince: number | null; busy: boolean; expiresAt: number | null; warmUnused?: boolean };
@@ -1519,6 +1521,11 @@ async function queryClaudeSDK(
     }
     idleReleaseTimer = setTimeout(() => {
       idleReleaseTimer = null;
+      // Background work is only stopped by the user (Stop, Close process, stop task): keep waiting.
+      if (sessionKey() && getSession(sessionKey()!)?.instance === queryInstance && backgroundWork.hasOutstanding(sessionKey()!)) {
+        scheduleRelease();
+        return;
+      }
       maybeReleasePromptStream(true);
     }, idleSince ? (warmUnused ? WARM_MS : KEEPALIVE_MS) : BG_WAIT_CEILING_MS);
     // Never let the hold keep the server process alive on its own.
@@ -1604,12 +1611,27 @@ async function queryClaudeSDK(
         held = getSession(sessionId);
       }
       const continueTurn = held?.status === 'active' ? held.steerInput?.continueTurn : undefined;
+      // Starting a new process stops the held one's background work, which only the user may do.
+      const keepBackground = Boolean(continueTurn && !held!.inputReleased && backgroundWork.hasOutstanding(sessionKey()!));
+      const refuse = (content: string) => {
+        ws.send(createNormalizedMessage({ kind: 'error', content, sessionId: sessionId || null, provider: 'claude' }));
+        ws.send(createCompleteMessage({ provider: 'claude', sessionId: sessionId || null, exitCode: 1 }));
+      };
+      if (keepBackground && (options.resumeAnchorId || options.resumeFromScratch)) {
+        refuse('Background work is still running in this chat. Stop it first (Live > Close process), then edit and resend.');
+        return;
+      }
       if (continueTurn && !options.resumeAnchorId && !options.resumeFromScratch) {
-        const continued = await continueTurn({ command, options, ws, sdkOptions, signature });
+        const continued = await continueTurn({ command, options, ws, sdkOptions, signature, keepBackground });
         if (continued) {
           await continued.done;
           return;
         }
+      }
+      if (keepBackground && backgroundWork.hasOutstanding(sessionKey()!)) {
+        // Not continued (a turn or follow-up is still running): a new process would kill the work.
+        refuse('Background work is still running and Claude is busy in this chat. Send the message again in a moment.');
+        return;
       }
       if (sessionKey()) {
         releaseHeldSession(sessionKey()!);
@@ -1846,8 +1868,9 @@ async function queryClaudeSDK(
       warmUnused,
       expiresAt: idleSince ? idleSince + (warmUnused ? WARM_MS : KEEPALIVE_MS) : null,
     });
-    steerIntoTurn.continueTurn = async ({ command: nextCommand, options: nextOptions, ws: nextWs, sdkOptions: next, signature: nextSignature }) => {
-      if (!turnCompleteSent || nextSignature !== signature || pendingSteerIds.size > 0) {
+    steerIntoTurn.continueTurn = async ({ command: nextCommand, options: nextOptions, ws: nextWs, sdkOptions: next, signature: nextSignature, keepBackground }) => {
+      const otherSignature = nextSignature !== signature;
+      if (!turnCompleteSent || (otherSignature && !keepBackground) || pendingSteerIds.size > 0) {
         return null;
       }
       const [nextMessage] = await buildPromptMessages(nextCommand, nextOptions.images, nextOptions.files, nextOptions.cwd);
@@ -1872,8 +1895,11 @@ async function queryClaudeSDK(
           sdkOptions.effort = next.effort;
         }
       } catch (error: any) {
-        console.warn('[keepalive] could not switch the live process, starting a new one:', error?.message || error);
-        return null;
+        if (!keepBackground) {
+          console.warn('[keepalive] could not switch the live process, starting a new one:', error?.message || error);
+          return null;
+        }
+        console.warn('[keepalive] could not switch the live process; background work is running, so it keeps its settings:', error?.message || error);
       }
       if (!turnCompleteSent || !pushPromptMessage({ ...nextMessage, uuid: crypto.randomUUID() })) {
         return null;
@@ -1899,6 +1925,12 @@ async function queryClaudeSDK(
       if (idleReleaseTimer) {
         clearTimeout(idleReleaseTimer);
         idleReleaseTimer = null;
+      }
+      if (otherSignature) {
+        ws.send(createNormalizedMessage({
+          kind: 'task_notification', status: 'notice', provider: 'claude', sessionId: capturedSessionId || sessionId || null,
+          summary: 'Background work is still running, so this message stays on the current process (same account, settings and CLAUDE.md). The new ones apply after the work ends.',
+        }));
       }
       return { done: new Promise<void>((resolve) => turnWaiters.push(resolve)) };
     };

@@ -9,6 +9,7 @@ import { CLAUDE_PREDEFINED_MODELS } from '@/modules/providers/list/claude/claude
 import {
   claudeRuntime,
   queryClaudeSDK,
+  releaseClaudeSDKSession,
 } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 import type {
   NormalizedMessage,
@@ -369,8 +370,9 @@ test('a superseded run\'s late task-stopped notification does not release the ru
     await settle();
     assert.equal(first.script.released(), false, 'the first process is held for its agent');
 
-    // A new turn supersedes the held one directly: its process is let go at
-    // once, and the map entry under the session key now belongs to it.
+    // Background work is only stopped by the user: Close process lets the held
+    // one go, and the next turn takes the session key over with a new process.
+    assert.equal(releaseClaudeSDKSession(SESSION_ID).released, true);
     const secondRun = queryClaudeSDK('continue', { sessionId: SESSION_ID, cwd }, writer as never, makeContext(second.createQuery));
     await waitFor(() => first.script.released());
     assert.equal(first.script.released(), true, 'the superseded process is let go');
