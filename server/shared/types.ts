@@ -589,6 +589,8 @@ export type BackgroundTaskSummary = {
   description: string;
   workflowName?: string;
   startedAt: number;
+  /** A background Bash task's command; `sleep N; ...` marks a timer (see backgroundTimerText). */
+  command?: string;
   /**
    * The task was launched by a subagent or workflow agent, not by the
    * session's own turn: its `toolUseId` names a call in that agent's

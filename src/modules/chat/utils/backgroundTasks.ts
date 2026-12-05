@@ -90,6 +90,7 @@ export function collectRunningBackgroundTasks(messages: ChatMessage[]): Backgrou
       // The call is the launch: the SDK's start event follows it within the
       // same second.
       startedAt: new Date(message.timestamp).getTime(),
+      ...(message.toolName === 'Bash' ? { command: readBashCommand(message) } : {}),
     });
   }
   return tasks;
@@ -159,8 +160,35 @@ export function backgroundTaskLabel(taskType?: string | null, toolName?: string 
   return (taskType && TASK_LABELS[taskType]) || 'Subagent';
 }
 
+/** The command a Bash launch row ran, or undefined. */
+function readBashCommand(message: ChatMessage): string | undefined {
+  let input: unknown = message.toolInput;
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input); } catch { return undefined; }
+  }
+  const command = input && typeof input === 'object' ? (input as { command?: unknown }).command : undefined;
+  return typeof command === 'string' ? command : undefined;
+}
+
+/**
+ * A background command that starts with `sleep N` (at least a minute) is a timer, not work: Claude
+ * waiting for a quota reset, say. Returns "runs 07:15 (in 52m)" for one, null for anything else.
+ */
+export function backgroundTimerText(command: string | undefined, startedAt: number | undefined, now = Date.now()): string | null {
+  const match = typeof command === 'string' ? /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*(?:;|&&|\n|$)/.exec(command) : null;
+  if (!match || !startedAt) return null;
+  const seconds = Number.parseFloat(match[1]) * (match[2] === 'h' ? 3600 : match[2] === 'm' ? 60 : 1);
+  if (seconds < 60) return null;
+  const at = startedAt + seconds * 1000;
+  const left = Math.ceil((at - now) / 60_000);
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `runs ${time}${left > 0 ? ` (in ${left < 60 ? `${left}m` : `${Math.floor(left / 60)}h ${left % 60}m`})` : ''}`;
+}
+
 /** One background task by kind and name: "Workflow audit", "Subagent Survey the repo", "Shell npm test". */
 export function describeBackgroundTask(task: BackgroundTaskSummary, _t?: TFunction): string {
+  const timer = backgroundTimerText(task.command, task.startedAt);
+  if (timer) return `Timer ${timer} · ${task.description}`;
   const name = task.taskType === 'local_workflow' ? task.workflowName ?? task.description : task.description;
   return [backgroundTaskLabel(task.taskType), name].filter(Boolean).join(' ');
 }

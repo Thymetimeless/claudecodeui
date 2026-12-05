@@ -12,6 +12,7 @@ import {
   readBackgroundTaskId,
   readBackgroundTaskStatus,
   backgroundTaskLabel,
+  backgroundTimerText,
 } from '@/modules/chat/utils/backgroundTasks';
 import { openBackgroundTaskViewer } from '@/modules/chat/composer/BackgroundTaskViewer';
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
@@ -64,7 +65,10 @@ function describeTask(message: ChatMessage, t: TFunction) {
   const name = message.toolName === 'Workflow'
     ? message.workflow?.name || live?.workflowName || ''
     : message.subagent?.description || live?.description || '';
-  const kind = backgroundTaskLabel(live?.taskType, message.toolName);
+  const input = message.toolName === 'Bash' ? parseToolPayload(message.toolInput) : null;
+  const command = input && typeof input === 'object' ? (input as { command?: unknown }).command : undefined;
+  const timer = backgroundTimerText(typeof command === 'string' ? command : undefined, new Date(message.timestamp).getTime());
+  const kind = timer ? 'Timer' : backgroundTaskLabel(live?.taskType, message.toolName);
 
   // A workflow reports on each agent it spawned — "2/6 agents · audit:sidebar"
   // says how many have finished and the one it is on. Short of that, its own
@@ -90,7 +94,7 @@ function describeTask(message: ChatMessage, t: TFunction) {
       ? `${message.workflow.agentCounts.completed + message.workflow.agentCounts.failed}/${message.workflow.agentCounts.total}`
       : '');
 
-  return { kind, name, progress };
+  return { kind, name, progress: timer || progress };
 }
 
 /**
@@ -158,8 +162,9 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
         );
       })}
       {fromMap.map((task) => {
-        const kind = backgroundTaskLabel(task.taskType);
-        const name = task.workflowName ?? task.description;
+        const timer = backgroundTimerText(task.command, task.startedAt);
+        const kind = timer ? 'Timer' : backgroundTaskLabel(task.taskType);
+        const name = timer ? `${timer} · ${task.description}` : task.workflowName ?? task.description;
         const label = (
           <>
             <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400" />

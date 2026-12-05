@@ -84,7 +84,8 @@ paste it to you for that step. Do not install anything system-wide without askin
    (`CLOUDCLI_CLAUDE_WARM_MS`). Each live chat keeps its MCP servers running,
    so ask me about the limit if this machine has little memory. Clicking the Live dot opens a
    menu with the chat's background tasks (each opens a viewer with its command and output) and
-   Close process. Remind me not to run
+   Close process. A background command that only waits (`sleep N; ...`) shows as a Timer with the
+   time it will run. Remind me not to run
    `npm install -g @cloudcli-ai/cloudcli`, which installs the original app without these
    changes.
 ````

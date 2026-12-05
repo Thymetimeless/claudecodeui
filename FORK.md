@@ -140,6 +140,11 @@ Please report problems with the changes below to this fork, not to the upstream 
   Shell, Monitor (a Monitor tool call runs as a shell task; the tool name tells it apart),
   Subagent, Workflow, MCP task, Teammate, Cloud session (upstream: Command / Agent / Workflow),
   in the strip and in the activity line above the composer.
+- **Timers are not work.** A background command that starts with `sleep N` (a minute or more,
+  for example Claude waiting for a quota reset before it runs something) shows as
+  `Timer · runs 07:15 (in 52m)` instead of `Shell` in the strip, the activity line, the Live
+  pill (`Live · 1 timer`) and its menu, so a chat that is only waiting does not look busy. The
+  running-sessions poll and `GET /api/providers/claude/live` now include each task's `command`.
 - **Slash commands keep your draft.** Picking a built-in command (such as `/usage` or `/cost`)
   from the slash menu while you are writing a message removes only the `/command` you typed;
   the rest of the draft stays. Typing a command alone and pressing Enter still clears the box.

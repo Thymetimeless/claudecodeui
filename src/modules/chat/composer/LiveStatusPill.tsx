@@ -9,8 +9,9 @@ import {
   ComposerMenuSurface,
 } from '@/modules/chat/composer/ComposerMenuPrimitives';
 import { BackgroundTaskViewer, formatAge, useTaskViewerHost } from '@/modules/chat/composer/BackgroundTaskViewer';
+import { backgroundTimerText } from '@/modules/chat/utils/backgroundTasks';
 
-type LiveTask = { taskId?: string; taskType?: string; label?: string; description?: string; startedAt?: number | null };
+type LiveTask = { taskId?: string; taskType?: string; label?: string; description?: string; startedAt?: number | null; command?: string };
 export type LiveStatus = { live: boolean; busy: boolean; expiresAt: number | null; tasks: LiveTask[] };
 
 const POLL_MS = 5_000;
@@ -20,7 +21,7 @@ export function liveStatusText(status: LiveStatus | null): string {
   if (!status?.live) return 'Sleeping';
   const counts = new Map<string, number>();
   for (const task of status.tasks || []) {
-    const label = (task.label || 'Task').toLowerCase();
+    const label = (backgroundTimerText(task.command, task.startedAt ?? undefined) ? 'timer' : task.label || 'Task').toLowerCase();
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return 'Live' + [...counts].map(([label, count]) => ` · ${count} ${label}${count > 1 ? 's' : ''}`).join('');
@@ -128,7 +129,9 @@ export function LiveStatusPill({ sessionId }: { sessionId: string | null }) {
           {(status.tasks || []).map((task) => (
             <ComposerMenuItem
               key={task.taskId}
-              label={`${task.label || 'Task'}${task.startedAt ? ` · ${formatAge(task.startedAt)}` : ''}`}
+              label={backgroundTimerText(task.command, task.startedAt ?? undefined)
+                ? `Timer · ${backgroundTimerText(task.command, task.startedAt ?? undefined)}`
+                : `${task.label || 'Task'}${task.startedAt ? ` · ${formatAge(task.startedAt)}` : ''}`}
               description={task.description || ''}
               isSelected={false}
               role="menuitem"

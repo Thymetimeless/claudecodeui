@@ -489,6 +489,7 @@ function getClaudeSDKLiveStatus(sessionId: string) {
       label: backgroundTaskLabel(task.taskType, entry?.steerInput?.toolUses?.get(task.toolUseId)?.name),
       description: task.description,
       startedAt: task.startedAt ?? null,
+      command: taskCommand(entry, task),
     }))
     : [];
   return { live: Boolean(state), busy: Boolean(state?.busy), expiresAt: state?.expiresAt ?? null, tasks };
@@ -2392,7 +2393,17 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
  * session is still busy.
  */
 function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
-  return backgroundWork.list();
+  return backgroundWork.list().map(({ sessionId, tasks }) => ({
+    sessionId,
+    tasks: tasks.map((task) => ({ ...task, command: taskCommand(getSession(sessionId), task) })),
+  }));
+}
+
+/** The Bash command a background task runs, so the web app can tell a `sleep N` timer from work. */
+function taskCommand(entry: ActiveSession | undefined, task: { toolUseId?: string }): string | undefined {
+  const input = task.toolUseId ? entry?.steerInput?.toolUses?.get(task.toolUseId)?.input : undefined;
+  const command = input && typeof input === 'object' ? (input as { command?: unknown }).command : undefined;
+  return typeof command === 'string' ? command : undefined;
 }
 
 /**
