@@ -1031,6 +1031,33 @@ export function useChatSessionState({
     }
   }, [chatMessages.length, isActive, isLoadingMoreMessages, isUserScrolledUp, scrollToBottom]);
 
+  // The effect above only fires when a message is added, so a reply that grows while it streams
+  // (or a tool result that expands) slid below the fold. Follow any growth of the transcript while
+  // the user was at the bottom before it; the gap is measured against the previous height, so
+  // scrolling up stops following at once, before the scroll state reaches React.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!isActive || !container || typeof ResizeObserver === 'undefined') return;
+    let lastHeight = container.scrollHeight;
+    const observer = new ResizeObserver(() => {
+      const height = container.scrollHeight;
+      const wasAtBottom = lastHeight - container.scrollTop - container.clientHeight < 50;
+      lastHeight = height;
+      if (
+        wasAtBottom
+        && !isUserScrolledUpRef.current
+        && !isLoadingMoreRef.current
+        && !pendingScrollRestoreRef.current
+        && !searchScrollActiveRef.current
+        && height > container.scrollTop + container.clientHeight
+      ) {
+        container.scrollTop = height;
+      }
+    });
+    for (const child of Array.from(container.children)) observer.observe(child);
+    return () => observer.disconnect();
+  }, [chatMessages.length, isActive]);
+
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;

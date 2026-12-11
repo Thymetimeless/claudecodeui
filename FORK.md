@@ -161,6 +161,10 @@ Please report problems with the changes below to this fork, not to the upstream 
 - **PowerShell commands collapse like Bash.** Claude's Windows `PowerShell` tool used the old
   flat row that always showed the whole command wrapped. It now uses the Bash command row:
   one line, collapsed, with a chevron that opens the full command and its output.
+- **The chat follows a growing reply.** Upstream scrolls down only when a message is added, so
+  a reply that grew while it streamed (or a tool result that expanded) slid below the fold. While
+  you are at the bottom, the view now follows any growth of the transcript; scroll up and it
+  stays where you are until you return to the bottom.
 - **Session titles**: a first or last message that is only a slash command (such as `/model`)
   is not used as the session name.
 - **Running timer** counts the current turn of a terminal Claude session, not the time since
