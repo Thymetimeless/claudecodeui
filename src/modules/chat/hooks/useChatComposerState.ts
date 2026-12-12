@@ -847,11 +847,11 @@ export function useChatComposerState({
   const backgroundSendResolverRef = useRef<((choice: BackgroundSendChoice) => void) | null>(null);
 
   const askBeforeSendingOverBackgroundWork = useCallback(
-    (work: string[]) => new Promise<BackgroundSendChoice>((resolve) => {
+    (work: string[], edit = false) => new Promise<BackgroundSendChoice>((resolve) => {
       // Only one prompt at a time: a stale one is answered "cancel".
       backgroundSendResolverRef.current?.('cancel');
       backgroundSendResolverRef.current = resolve;
-      setBackgroundSendPrompt({ work });
+      setBackgroundSendPrompt({ work, ...(edit ? { edit: true } : {}) });
     }),
     [],
   );
@@ -1418,13 +1418,18 @@ export function useChatComposerState({
       // which the server holds until it finishes, is the safe alternative.
       const backgroundActivity = processingSessionsRef.current?.get(targetSessionId);
       // Claude keeps its process between turns, so its background work survives the next message.
-      if (backgroundActivity?.background && provider !== 'claude') {
+      // An edit is different: the live process cannot forget a turn, so the user picks between
+      // stopping the work for a real rewind and sending the edit as a new message.
+      const claudeEdit = provider === 'claude' && Boolean(editingAnchorId);
+      let stopBackground = false;
+      if (backgroundActivity?.background && (provider !== 'claude' || claudeEdit)) {
         const work = ownBackgroundTasks(backgroundActivity.tasks ?? [])
           .map((task) => describeBackgroundTask(task, t));
-        const choice = submitOptions?.presetBackgroundChoice ?? await askBeforeSendingOverBackgroundWork(work);
+        const choice = submitOptions?.presetBackgroundChoice ?? await askBeforeSendingOverBackgroundWork(work, claudeEdit);
         if (choice === 'cancel') {
           return;
         }
+        stopBackground = claudeEdit && choice === 'send';
         if (choice === 'sideQuestion') {
           askSideQuestionAndClear(targetSessionId, currentInput);
           return;
@@ -1485,6 +1490,7 @@ export function useChatComposerState({
         options: {
           ...(queuedSubmission?.options ?? buildSendOptions(messageContent)),
           attachments: uploadedAttachments,
+          ...(stopBackground ? { stopBackground: true } : {}),
         },
       });
       setEditingAnchorId(null);

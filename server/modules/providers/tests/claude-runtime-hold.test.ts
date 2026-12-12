@@ -274,6 +274,25 @@ test('a new turn that would need a new process stays in the held one while backg
   });
 });
 
+test('edit-and-resend with stopBackground releases the held process and rewinds in a new one', async () => {
+  await withHeldAgent(async ({ first, second, sent, writer, context, cwd, firstRun }) => {
+    const before = sent.length;
+    const editRun = queryClaudeSDK('Edited', { sessionId: SESSION_ID, cwd, resumeAnchorId: 'anchor-1', stopBackground: true }, writer as never, { ...context, createQuery: second.createQuery });
+    await waitFor(() => second.script.prompts.length === 1);
+    assert.equal(first.script.prompts.length, 1, 'the edit did not go into the held process');
+    assert.ok(first.script.released() || first.script.stopped.includes('a1'), 'the held process and its work are stopped');
+    assert.doesNotMatch(JSON.stringify(second.script.prompts[0]), /replaces it/);
+    assert.equal(sent.slice(before).some((message) => message.kind === 'error'), false);
+
+    second.script.emit(init());
+    second.script.emit(result());
+    second.script.end();
+    first.script.end();
+    await editRun;
+    await firstRun;
+  });
+});
+
 test('edit-and-resend goes into the held process as a replacement while background work runs', async () => {
   await withHeldAgent(async ({ first, second, sent, writer, context, cwd, firstRun }) => {
     const before = sent.length;

@@ -28,6 +28,18 @@ describe('the background-work send dialog', () => {
     expect(onResolve.mock.calls).toEqual([['cancel'], ['queue'], ['send']]);
   });
 
+  it('for an edit offers Send as new message and Stop work and edit, without Queue or Side question', () => {
+    const onResolve = vi.fn();
+    render(<BackgroundSendDialog prompt={{ ...PROMPT, edit: true }} supportsSideQuestions onResolve={onResolve} />);
+
+    expect(screen.queryByRole('button', { name: 'Queue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Side question' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send as new message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop work and edit' }));
+
+    expect(onResolve.mock.calls).toEqual([['newMessage'], ['send']]);
+  });
+
   it('cancels on Escape and on a click outside', () => {
     const onResolve = vi.fn();
     render(<BackgroundSendDialog prompt={PROMPT} onResolve={onResolve} />);

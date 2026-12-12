@@ -1618,7 +1618,9 @@ async function queryClaudeSDK(
         ws.send(createNormalizedMessage({ kind: 'error', content, sessionId: sessionId || null, provider: 'claude' }));
         ws.send(createCompleteMessage({ provider: 'claude', sessionId: sessionId || null, exitCode: 1 }));
       };
-      if (keepBackground && (options.resumeAnchorId || options.resumeFromScratch)) {
+      // `stopBackground`: the user chose "Stop work and edit", so the held process is released below
+      // and the edit rewinds for real.
+      if (keepBackground && !options.stopBackground && (options.resumeAnchorId || options.resumeFromScratch)) {
         // Resuming partway needs a new process, which would stop the work: send the edit into the
         // live process as a replacement. The earlier turn stays in Claude's context and comes back
         // on screen when the client re-reads the transcript after the turn.
@@ -1632,7 +1634,7 @@ async function queryClaudeSDK(
           return;
         }
       }
-      if (keepBackground && backgroundWork.hasOutstanding(sessionKey()!)) {
+      if (keepBackground && !options.stopBackground && backgroundWork.hasOutstanding(sessionKey()!)) {
         // Not continued (a turn or follow-up is still running): a new process would kill the work.
         refuse('Background work is still running and Claude is busy in this chat. Send the message again in a moment.');
         return;
