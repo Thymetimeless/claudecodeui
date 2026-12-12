@@ -219,6 +219,15 @@ test('while only background work runs the send button is the menu, ending in Sen
   assert.ok(labels.at(-1)?.startsWith('Send anyway'), `Send anyway is last, got: ${labels.join(' | ')}`);
 });
 
+test('background work that survives a send (Claude) keeps the plain send button; a running turn still gets the menu', () => {
+  const { unmount } = render(<UiPreferencesProvider><ChatComposer {...props({ activity: BACKGROUND, backgroundSurvivesSend: true })} /></UiPreferencesProvider>);
+  assert.equal(screen.queryByRole('button', { name: 'Send options' }), null, 'no menu over background work');
+  unmount();
+
+  render(<UiPreferencesProvider><ChatComposer {...props({ isLoading: true, activity: BACKGROUND, backgroundSurvivesSend: true })} /></UiPreferencesProvider>);
+  assert.ok(screen.queryByRole('button', { name: 'Send options' }) !== null, 'the menu stays while a turn runs');
+});
+
 test('turn running, input present: the menu offers Queue, Side question, Stop in that order', () => {
   render(<UiPreferencesProvider><ChatComposer {...props({ isLoading: true, supportsSideQuestions: true })} /></UiPreferencesProvider>);
 

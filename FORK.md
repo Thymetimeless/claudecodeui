@@ -103,7 +103,9 @@ Please report problems with the changes below to this fork, not to the upstream 
 - **No "send over background work?" dialog for Claude.** The composer asked before sending
   while a chat had background work, because a new turn used to stop it. A Claude chat now
   keeps its process, so the message is sent at once and the work keeps running; other
-  providers still ask.
+  providers still ask. For the same reason the send button stays the plain ↑ during a Claude
+  chat's background work, instead of the Queue / Side question / Send anyway menu
+  (`ChatComposer` prop `backgroundSurvivesSend`); the menu still shows while a turn runs.
 - **Composer fits narrow screens.** The toolbar row under the message box wraps instead of
   running past the edge (the send button was cut off on phones), and composer menus move
   inward when their button sits near the left edge (the model menu ran off the left side).

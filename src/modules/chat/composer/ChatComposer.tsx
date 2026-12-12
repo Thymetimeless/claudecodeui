@@ -71,6 +71,8 @@ type ChatComposerProps = {
   providerLabel: string;
   /** Show the Claude plan usage pill (5h / weekly limits) in the toolbar. */
   showPlanUsage?: boolean;
+  /** A new message continues the live process and leaves background work running (Claude), so background work gets the plain send button instead of the Queue / Send anyway menu. */
+  backgroundSurvivesSend?: boolean;
   /** App session id, for the live process status pill (Claude only). */
   sessionId?: string | null;
   effort: string;
@@ -162,6 +164,7 @@ export default function ChatComposer({
   onSelectPermissionMode,
   providerLabel,
   showPlanUsage = false,
+  backgroundSurvivesSend = false,
   sessionId = null,
   effort,
   availableEffortOptions,
@@ -554,7 +557,7 @@ export default function ChatComposer({
               providerLabel={providerLabel}
             />
 
-            {(isLoading || activity?.background) && hasAnyInput && !isRecording && !isTranscribing ? (
+            {(isLoading || (activity?.background && !backgroundSurvivesSend)) && hasAnyInput && !isRecording && !isTranscribing ? (
               // The caret-trigger menu only replaces the plain button when there is
               // something to send: an empty composer during a turn keeps the
               // one-tap ■ Stop below, and an empty composer during background
