@@ -82,8 +82,10 @@ Please report problems with the changes below to this fork, not to the upstream 
   or stopping a task): while a chat has a background shell or agent running, a message that
   would need a new process goes into the live one instead, keeps its account, Ultracode and
   CLAUDE.md, and shows a small notice (`task_notification` with `status: 'notice'`); the new
-  values apply to the first message after the work ends. Editing an earlier message, or a
-  message that races a follow-up turn, is refused with an error instead of stopping the
+  values apply to the first message after the work ends. An edited message is sent into the
+  live process too, prefixed `[I edited my previous message; this version replaces it. Answer
+  this one.]` (the earlier turn stays in Claude's context and on screen after the turn); a
+  message that races a follow-up turn is refused with an error instead of stopping the
   work, and neither the idle timeout nor the live limit closes a process with background
   work. The
   settings: `CLOUDCLI_CLAUDE_KEEPALIVE_MS` (default `1800000`) and `CLOUDCLI_CLAUDE_MAX_LIVE`

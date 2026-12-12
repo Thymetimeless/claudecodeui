@@ -1619,8 +1619,11 @@ async function queryClaudeSDK(
         ws.send(createCompleteMessage({ provider: 'claude', sessionId: sessionId || null, exitCode: 1 }));
       };
       if (keepBackground && (options.resumeAnchorId || options.resumeFromScratch)) {
-        refuse('Background work is still running in this chat. Stop it first (Live > Close process), then edit and resend.');
-        return;
+        // Resuming partway needs a new process, which would stop the work: send the edit into the
+        // live process as a replacement. The earlier turn stays in Claude's context and comes back
+        // on screen when the client re-reads the transcript after the turn.
+        options = { ...options, resumeAnchorId: undefined, resumeFromScratch: false };
+        command = `[I edited my previous message; this version replaces it. Answer this one.] ${command}`;
       }
       if (continueTurn && !options.resumeAnchorId && !options.resumeFromScratch) {
         const continued = await continueTurn({ command, options, ws, sdkOptions, signature, keepBackground });

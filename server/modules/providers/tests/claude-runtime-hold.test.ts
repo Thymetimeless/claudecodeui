@@ -274,18 +274,21 @@ test('a new turn that would need a new process stays in the held one while backg
   });
 });
 
-test('edit-and-resend is refused while the held process has background work', async () => {
+test('edit-and-resend goes into the held process as a replacement while background work runs', async () => {
   await withHeldAgent(async ({ first, second, sent, writer, context, cwd, firstRun }) => {
     const before = sent.length;
-    await queryClaudeSDK('Edited', { sessionId: SESSION_ID, cwd, resumeAnchorId: 'anchor-1' }, writer as never, { ...context, createQuery: second.createQuery });
-    const reply = sent.slice(before);
-    assert.ok(reply.some((message) => message.kind === 'error' && /Background work is still running/.test(String(message.content))), 'the user is told why');
-    assert.ok(reply.some((message) => message.kind === 'complete'));
+    const editRun = queryClaudeSDK('Edited', { sessionId: SESSION_ID, cwd, resumeAnchorId: 'anchor-1' }, writer as never, { ...context, createQuery: second.createQuery });
+    await waitFor(() => first.script.prompts.length === 2);
+    assert.match(JSON.stringify(first.script.prompts[1]), /this version replaces it\. Answer this one\.\] Edited/);
+    assert.equal(sent.slice(before).some((message) => message.kind === 'error'), false);
     assert.deepEqual(first.script.stopped, [], 'the agent is not stopped');
     assert.equal(first.script.released(), false, 'the held process is kept');
     assert.equal(second.script.prompts.length, 0, 'no new process was started');
 
+    first.script.emit(init());
     first.script.emit(taskNotification('a1', 'toolu_agent', 'stopped'));
+    first.script.emit(result());
+    await editRun;
     first.script.end();
     await firstRun;
   });
