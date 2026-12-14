@@ -194,6 +194,19 @@ Please report problems with the changes below to this fork, not to the upstream 
   path to reset. Catalog options of edited built-ins carry `cliModel`, `edited` and
   `builtinLabel`. Database: one `app_config` row per provider,
   `provider_models_layout:<provider>` (JSON `{ order, edits }`); no schema change.
+- **Advisor model in `/models`.** Under the model list (and the Account strip), an "Advisor"
+  dropdown picks the model of Claude Code's advisor tool: Off, any model in the catalog
+  (edited built-ins use their new ID), or "Custom model ID…" for any other ID. It is stored as
+  `advisorModel` in the user's Claude `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`),
+  the same key the CLI's `/advisor` writes, so it is one value for every chat, every account
+  that reads that file, and the terminal; it applies from the next message. Off removes the
+  key. The file is rewritten in place (a linked `settings.json` stays linked) and a file that
+  does not parse is never written. Whether a chat gets the advisor still depends on the
+  account's plan and API (a third-party Claude-compatible service may not support it; set
+  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for such an account if its turns fail).
+- API: `GET /api/providers/claude/advisor` returns `{ model: string | null }`;
+  `PUT /api/providers/claude/advisor` `{ model: string | null }` (IDs must match
+  `[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,119}`). No database change.
 
 ### Extra Claude accounts
 - Add any number of Claude accounts in `~/.cloudcli/claude-accounts.json` and pick the

@@ -26,6 +26,7 @@ import type {
   ProviderModelsDefinition,CommandModalPayload,CostCommandData,HelpCommandData,ModelCommandData,StatusCommandData
 } from '@/shared/types';
 import ModelLibraryPanel from '@/modules/chat/modals/ModelLibraryPanel';
+import AdvisorModelField from '@/modules/chat/modals/AdvisorModelField';
 import { isAccountModelCopy, joinAccountModel, splitAccountModel } from '@/shared/utils';
 
 type CommandResultModalProps = {
@@ -409,6 +410,10 @@ function ModelsContent({
         <div className="rounded-2xl border border-dashed border-border bg-background/60 px-4 py-10 text-center text-sm text-muted-foreground">
           No models match that search.
         </div>
+      )}
+
+      {currentProvider === 'claude' && (
+        <AdvisorModelField options={(liveDefinition?.OPTIONS ?? []).filter((option) => !isAccountModelCopy(option))} />
       )}
 
       {/* Single quiet line of guidance / feedback */}

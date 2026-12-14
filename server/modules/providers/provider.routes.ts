@@ -14,6 +14,7 @@ import { sessionsService } from '@/modules/providers/services/sessions.service.j
 import { claudeMdService } from '@/modules/providers/list/claude/claude-md.js';
 import { splitClaudeAccountModel } from '@/modules/providers/list/claude/claude-accounts.js';
 import { readClaudePlanUsageCached } from '@/modules/providers/list/claude/claude-plan-usage.js';
+import { claudeAdvisorService, isValidAdvisorModel } from '@/modules/providers/list/claude/claude-advisor.js';
 import {
   getClaudeSDKLiveStatus,
   getClaudeSDKTaskDetail,
@@ -1086,6 +1087,25 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const model = typeof req.query.model === 'string' ? req.query.model : '';
     res.json(createApiSuccessResponse(await readClaudePlanUsageCached(splitClaudeAccountModel(model).account)));
+  }),
+);
+
+// Advisor model (`advisorModel` in the user's Claude settings.json); `model: null` turns the advisor off.
+router.get(
+  '/claude/advisor',
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ model: await claudeAdvisorService.getModel() }));
+  }),
+);
+
+router.put(
+  '/claude/advisor',
+  asyncHandler(async (req: Request, res: Response) => {
+    const model = (req.body as { model?: unknown } | undefined)?.model ?? null;
+    if (model !== null && !isValidAdvisorModel(model)) {
+      throw new AppError('Invalid advisor model.', { code: 'INVALID_MODEL', statusCode: 400 });
+    }
+    res.json(createApiSuccessResponse({ model: await claudeAdvisorService.setModel(model) }));
   }),
 );
 

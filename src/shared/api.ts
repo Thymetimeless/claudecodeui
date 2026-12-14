@@ -432,6 +432,8 @@ export const api = {
     updateCli: (provider: string) =>
       post(`/api/providers/${encodeURIComponent(provider)}/cli/update`),
     claudeSettingsPermissions: () => get('/api/providers/claude/settings-permissions'),
+    claudeAdvisor: () => get('/api/providers/claude/advisor'),
+    setClaudeAdvisor: (model: string | null) => put('/api/providers/claude/advisor', { model }),
 
     models: (provider: string) => get(`/api/providers/${provider}/models`),
     createModel: (provider: string, input: unknown) =>

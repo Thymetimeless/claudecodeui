@@ -65,7 +65,12 @@ paste it to you for that step. Do not install anything system-wide without askin
    `npm run build`, and a restart). Mention that the model list in the model menu can be
    reordered by dragging the grip on each row, and that built-in Claude models can be renamed
    and pointed at another model ID with the pencil in the Model library ("Add model"); neither
-   needs any setup. Also mention the plan card: while a plan waits, a message I type changes
+   needs any setup. Also mention that the `/models` card has an "Advisor" dropdown that
+   picks the model of Claude Code's advisor tool (or Off); it writes `advisorModel` in my
+   Claude `settings.json`, so it also applies in the terminal (no setup needed). If I added an
+   account that uses another Claude-compatible service, tell me that service may not support
+   the advisor and that `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` in that account's environment turns
+   it off there. Also mention the plan card: while a plan waits, a message I type changes
    the plan instead of being queued, and the model button on the card picks the model that
    builds it. Also mention that a Claude reply has a fork button (branch icon) under it, which
    starts a new chat that ends with that reply (no setup needed), and that the button with
