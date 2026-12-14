@@ -204,6 +204,12 @@ Please report problems with the changes below to this fork, not to the upstream 
   does not parse is never written. Whether a chat gets the advisor still depends on the
   account's plan and API (a third-party Claude-compatible service may not support it; set
   `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for such an account if its turns fail).
+- **The advisor shows as a tool call.** When Claude calls the advisor, the chat shows an "Advisor"
+  card like for any other tool (header "Second opinion from a stronger model", and an "Advice"
+  section that opens on click), live and in the history. The advisor is a server-side tool
+  (`server_tool_use` named `advisor`, answered by an `advisor_tool_result` block in an assistant
+  row); both were ignored before. The advice itself is usually encrypted in the transcript, so
+  the card says that instead of showing text; if the API ever returns it as text it is shown.
 - API: `GET /api/providers/claude/advisor` returns `{ model: string | null }`;
   `PUT /api/providers/claude/advisor` `{ model: string | null }` (IDs must match
   `[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,119}`). No database change.

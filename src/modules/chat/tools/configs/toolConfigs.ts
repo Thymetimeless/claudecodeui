@@ -164,6 +164,28 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
   // WEB TOOLS
   // ============================================================================
 
+  // The advisor (a server-side tool): a second opinion from a stronger model.
+  Advisor: {
+    input: {
+      type: 'one-line',
+      label: 'Advisor',
+      getValue: () => 'Second opinion from a stronger model',
+      action: 'none',
+      colorScheme: {
+        primary: 'text-gray-700 dark:text-gray-300',
+        border: 'border-violet-400 dark:border-violet-500',
+        icon: 'text-violet-500 dark:text-violet-400'
+      }
+    },
+    result: {
+      type: 'collapsible',
+      title: 'Advice',
+      defaultOpen: false,
+      contentType: 'text',
+      getContentProps: (result) => ({ content: String(result?.content || ''), format: 'plain' })
+    }
+  },
+
   WebSearch: {
     input: {
       type: 'one-line',

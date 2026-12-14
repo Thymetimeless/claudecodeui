@@ -1009,6 +1009,22 @@ function unwrapPastedContent(text: string): string {
   return result.replace(/^[\r\n]+|[\r\n]+$/g, '');
 }
 
+/**
+ * The advisor is a server-side tool: its call is a `server_tool_use` block named "advisor" and its
+ * answer an `advisor_tool_result` block in an assistant row. The answer is usually encrypted
+ * (`advisor_redacted_result`), so the card says so instead of showing text.
+ */
+function readAdvisorAdvice(content: unknown): { text: string; failed: boolean } {
+  const advice = (content ?? {}) as { type?: string; text?: unknown; error_code?: unknown };
+  const failed = advice.type === 'advisor_tool_result_error';
+  const text = failed
+    ? `The advisor failed: ${String(advice.error_code ?? 'unknown error')}`
+    : typeof advice.text === 'string'
+      ? advice.text
+      : 'The advisor reviewed this conversation. Its advice is encrypted, so it is not shown here.';
+  return { text, failed };
+}
+
 function isInternalContent(content: string): boolean {
   return INTERNAL_CONTENT_PREFIXES.some((prefix) => content.startsWith(prefix));
 }
@@ -1659,6 +1675,29 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               content: part.text,
               model: answeredByModel,
             }));
+          } else if (part.type === 'server_tool_use' && part.name === 'advisor') {
+            messages.push(createNormalizedMessage({
+              id: `${baseId}_${partIndex}`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'tool_use',
+              toolName: 'Advisor',
+              toolInput: {},
+              toolId: part.id,
+            }));
+          } else if (part.type === 'advisor_tool_result' && part.tool_use_id) {
+            const advice = readAdvisorAdvice(part.content);
+            messages.push(createNormalizedMessage({
+              id: `${baseId}_${partIndex}`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'tool_result',
+              toolId: part.tool_use_id,
+              content: advice.text,
+              isError: advice.failed,
+            }));
           } else if (part.type === 'tool_use') {
             messages.push(createNormalizedMessage({
               id: `${baseId}_${partIndex}`,
@@ -1849,6 +1888,17 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               toolUseResult: raw.toolUseResult,
             });
           }
+        }
+      }
+    }
+
+    // The advisor's result sits in an assistant row (other tools' results are in user rows).
+    for (const raw of rawMessages) {
+      if (raw.message?.role !== 'assistant' || !Array.isArray(raw.message?.content)) continue;
+      for (const part of raw.message.content) {
+        if (part.type === 'advisor_tool_result' && part.tool_use_id) {
+          const advice = readAdvisorAdvice(part.content);
+          toolResultMap.set(part.tool_use_id, { content: advice.text, isError: advice.failed });
         }
       }
     }
